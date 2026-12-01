@@ -28,9 +28,18 @@ interface TreeNode {
   path: string;
   dir: boolean;
   children: TreeNode[];
+  /** Files anywhere inside a folder. */
+  files: number;
 }
 
 const INTERNAL_DRAG = 'application/x-texwerk-path';
+
+/** Indentation per level of folders, in pixels. */
+const INDENT = 16;
+
+// Folder icons, closed and open, drawn in the folder colour.
+const FOLDER_CLOSED = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.3l1.5 1.5h7.2v8.5h-13z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-linejoin="round"/></svg>';
+const FOLDER_OPEN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 13.5v-10h4.3l1.5 1.5h5.2v2.5" fill="none" stroke="currentColor" stroke-linejoin="round"/><path d="M1.5 13.5l2.3-6h11.2l-2.3 6z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-linejoin="round"/></svg>';
 
 function kindLabel(path: string, dir: boolean): [string, string] {
   if (dir) return ['dir', 'dir'];
@@ -110,13 +119,13 @@ export class FileTree {
   }
 
   private build(): TreeNode {
-    const root: TreeNode = { name: '', path: '', dir: true, children: [] };
+    const root: TreeNode = { name: '', path: '', dir: true, children: [], files: 0 };
     const byPath = new Map<string, TreeNode>([['', root]]);
     const ensureDir = (path: string): TreeNode => {
       const existing = byPath.get(path);
       if (existing) return existing;
       const parent = ensureDir(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
-      const node: TreeNode = { name: path.split('/').pop()!, path, dir: true, children: [] };
+      const node: TreeNode = { name: path.split('/').pop()!, path, dir: true, children: [], files: 0 };
       parent.children.push(node);
       byPath.set(path, node);
       return node;
@@ -124,11 +133,12 @@ export class FileTree {
     for (const d of this.opts.dirs.keys()) ensureDir(d);
     for (const f of [...this.opts.texts.keys(), ...this.opts.bins.keys()]) {
       const parent = ensureDir(f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
-      parent.children.push({ name: f.split('/').pop()!, path: f, dir: false, children: [] });
+      parent.children.push({ name: f.split('/').pop()!, path: f, dir: false, children: [], files: 0 });
     }
-    const sort = (n: TreeNode) => {
+    const sort = (n: TreeNode): number => {
       n.children.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.dir ? -1 : 1));
-      n.children.forEach(sort);
+      n.files = n.children.reduce((sum, c) => sum + (c.dir ? sort(c) : 1), 0);
+      return n.files;
     };
     sort(root);
     return root;
@@ -155,14 +165,31 @@ export class FileTree {
   private row(node: TreeNode, depth: number, main: string): HTMLElement {
     const [kind, kindClass] = kindLabel(node.path, node.dir);
     const people = this.presence.get(node.path) ?? [];
+    const closed = node.dir && this.collapsed.has(node.path);
     const row = h('div', {
-      class: `tree-row${this.selected === node.path ? ' selected' : ''}${this.viewing === node.path ? ' viewing' : ''}`,
-      style: `padding-left:${8 + depth * 14}px`,
+      class: `tree-row${node.dir ? ' folder' : ''}${this.selected === node.path ? ' selected' : ''}${this.viewing === node.path ? ' viewing' : ''}`,
+      style: `padding-left:${8 + depth * INDENT}px`,
       draggable: this.readOnly ? 'false' : 'true',
       title: node.path,
-    },
-    h('span', { class: 'twisty' }, node.dir ? (this.collapsed.has(node.path) ? '▸' : '▾') : ''),
-    h('span', { class: `kind ${kindClass}` }, kind));
+    });
+    // A line down from each enclosing folder, under its chevron, so it shows
+    // where a folder's contents end. The one of the folder holding the open
+    // file is brighter.
+    const parts = node.path.split('/');
+    const openFolder = this.selected?.includes('/') ? this.selected.slice(0, this.selected.lastIndexOf('/')) : null;
+    for (let level = 0; level < depth; level++) {
+      const ancestor = parts.slice(0, level + 1).join('/');
+      row.append(h('span', { class: `guide${ancestor === openFolder ? ' active' : ''}`, style: `left:${13 + level * INDENT}px` }));
+    }
+    // An empty folder has nothing to unfold: no chevron.
+    row.append(h('span', { class: `twisty${node.dir && !closed ? ' open' : ''}` }, node.dir && node.files ? '›' : ''));
+    if (node.dir) {
+      const icon = h('span', { class: 'kind dir folder-icon' });
+      icon.innerHTML = closed ? FOLDER_CLOSED : FOLDER_OPEN;
+      row.append(icon);
+    } else {
+      row.append(h('span', { class: `kind ${kindClass}` }, kind));
+    }
     if (this.renaming === node.path) {
       const input = h('input', { class: 'rename', value: node.name, spellcheck: 'false' });
       const finish = async (commit: boolean) => {
@@ -183,6 +210,11 @@ export class FileTree {
       input.addEventListener('blur', () => void finish(true));
       input.addEventListener('click', (e) => e.stopPropagation());
       row.append(input);
+    } else if (node.dir) {
+      row.append(h('span', { class: 'name' }, node.name, h('span', { class: 'slash' }, '/')));
+      // Folded away, a folder says how much it holds; an empty one says so.
+      if (!node.files) row.append(h('span', { class: 'count', title: 'No files in this folder' }, 'empty'));
+      else if (closed) row.append(h('span', { class: 'count', title: `${node.files} file${node.files === 1 ? '' : 's'} inside` }, String(node.files)));
     } else {
       row.append(h('span', { class: 'name' }, node.name));
     }

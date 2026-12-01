@@ -238,6 +238,18 @@ code { color: var(--cyan); }
 .tree-row.viewing:not(.selected) { box-shadow: inset 2px 0 0 var(--muted); }
 .tree-row.drop-into { background: var(--accent-soft); outline: 1px dashed var(--accent); outline-offset: -1px; }
 .tree-row .twisty { width: 10px; color: var(--muted); flex: none; text-align: center; }
+/* Folders: a chevron, a folder icon, the name in bold with a slash after it. */
+.tree-row.folder .twisty { color: var(--dim); font-size: 14px; line-height: 1; transition: transform .1s; }
+.tree-row.folder .twisty.open { transform: rotate(90deg); }
+.tree-row .folder-icon { display: flex; align-items: center; }
+.tree-row .folder-icon svg { width: 15px; height: 15px; }
+.tree-row.folder .name { font-weight: 600; }
+.tree-row.folder .name .slash { color: var(--muted); font-weight: 400; }
+.tree-row .count { color: var(--muted); font-size: 10px; }
+.tree-row:hover .count { display: none; }
+/* Indent guides, one per enclosing folder. */
+.tree-row .guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); pointer-events: none; }
+.tree-row .guide.active { background: var(--muted); }
 .tree-row .kind { width: 26px; flex: none; color: var(--muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; }
 .tree-row .kind.tex { color: var(--accent); }
 .tree-row .kind.bib { color: var(--purple); }
